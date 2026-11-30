@@ -13,7 +13,9 @@
     "test:local": "node --experimental-strip-types scripts/test-local.mjs",
     "test:local:photos": "node --experimental-strip-types scripts/test-local-photos.mjs",
     "test:local:report-changes": "node --experimental-strip-types scripts/test-local-report-changes.mjs",
-    "cleanup:local:photos": "node --experimental-strip-types scripts/cleanup-local-photos.mjs"
+    "cleanup:local:photos": "node --experimental-strip-types scripts/cleanup-local-photos.mjs",
+    "owner:bootstrap:local": "node --experimental-strip-types scripts/bootstrap-local-owner.mjs",
+    "test:local:accounts": "node --experimental-strip-types scripts/test-local-accounts.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

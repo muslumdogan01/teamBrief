@@ -84,3 +84,67 @@ Apply pending migrations with `npx --no-install supabase migration up --local` a
 ## Lift update history
 
 The history RPC returns the selected pub’s lift updates, service notes, photo paths and the caller’s read receipts. Search uses the existing person label and short physical description. The unread total counts the full pub history for the signed-in account. A private photo remains available to active members of that pub when an existing lift update links to its incident. The same access check applies to downloads and object info. Incident details, private lift reasons, bucket listing and signed URL permissions retain their existing access rules.
+
+## Account administration
+
+### Local verification
+
+Use the existing local Docker project. Add the following development settings to the
+ignored `supabase/functions/.env` and keep the SMTP target on the local Docker network.
+
+```dotenv
+TEAMBRIEF_APP_ORIGIN=http://127.0.0.1:5173
+TEAMBRIEF_SMTP_HOST=inbucket
+TEAMBRIEF_SMTP_PORT=1025
+TEAMBRIEF_SMTP_FROM=teambrief@teambrief.test
+```
+
+Restart local Supabase with its volumes retained so Auth, Mailpit and Edge Runtime
+pick up their configuration. A minimal invocation is `npx --no-install supabase start
+-x realtime,imgproxy,postgres-meta,studio,logflare,vector,supavisor`. Run
+`npx --no-install supabase migration up --local` for any pending local migrations.
+Start Vite at `http://127.0.0.1:5173` and open the Mailpit inbox at
+`http://127.0.0.1:54324`. Run `npm run test:local:accounts` against the local stack
+using only its fictional accounts. The test creates fictional pubs and retains its
+audit/history. It can set up a fictional first Owner when no Owner exists. The suite
+uses a separate per-run Owner grant and removes that grant at the end so repeated
+runs exercise the real rate limits without using an existing account's quota.
+
+To initialize the first Owner intentionally, create or locate a verified Auth
+account and supply that account's exact UUID to
+`npm run owner:bootstrap:local -- <verified Auth user UUID>`. The database command
+is restricted to a trusted database operator. The Owner record is separate from
+pub memberships, so an Owner needs a pub membership to use its incident features.
+
+### Production setup for a later authorized rollout
+
+1. Confirm the intended production project and final HTTPS app origin. Have an
+   authorized migration operator review and apply the account migrations before
+   exposing the Administration interface.
+2. Configure Supabase Auth for email/password, disable public signup and anonymous
+   sign-ins, enable email confirmation, and set a 12-character minimum password.
+   Configure secure password changes and retain confirmation for both addresses
+   on an email change. Set the Auth Site URL to the exact production app origin.
+   Add the exact recovery URL at that origin with path and query
+   `/?account=recovery`. Avoid wildcard redirects and disable SMTP click tracking so
+   links reach the intended callback unchanged.
+3. Set up verified-sender custom SMTP for Supabase Auth recovery emails. Configure
+   the Edge Function with the same exact app origin in `TEAMBRIEF_APP_ORIGIN` and set
+   `TEAMBRIEF_SMTP_HOST`, `TEAMBRIEF_SMTP_PORT`, `TEAMBRIEF_SMTP_FROM`,
+   `TEAMBRIEF_SMTP_USER` and `TEAMBRIEF_SMTP_PASSWORD` as server-side secrets where
+   appropriate. Set `TEAMBRIEF_SMTP_SECURE=true` for implicit TLS, or use a STARTTLS
+   port such as 587. The function uses Supabase's server-provided service role for
+   generating account setup proofs. The function gateway is configured with
+   `verify_jwt = false` to support current signing keys, and its database RPC
+   verifies the caller's authenticated authorization before sending any message.
+4. Deploy `account-invites` to the verified project with the configured secrets.
+   Verify the first Owner's exact Auth UUID and confirmed email in the dashboard.
+   From a trusted SQL session authenticated as the migration/database operator,
+   run `select teambrief_private.bootstrap_owner('<explicit Auth user UUID>'::uuid);`.
+   The command is idempotent for the same first Owner UUID and rejects a second
+   bootstrap. The audited bootstrap identifies the chosen account and records
+   that the grant came from a trusted database operator.
+5. After the application deployment has been authorized, verify Administration,
+   invitation and recovery with explicitly approved recipients before sending
+   general invitations. Never put SMTP or privileged Supabase keys into Vite or
+   browser configuration.

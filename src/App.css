@@ -377,3 +377,11 @@ button:disabled { cursor: wait; opacity: .65; }
   .summary-strip button { min-width: 0; justify-content: space-between; gap: .25rem; padding: .3rem .4rem; font-size: .75rem; overflow-wrap: anywhere; }
   .ban-directory-heading { padding-block: .65rem; }
 }
+
+.administration-content { display: grid; gap: 1rem; max-width: 68rem; margin: 0 auto; padding: clamp(1rem, 4vw, 2rem); }
+.administration-content > * { min-width: 0; }
+.administration-list { list-style: none; margin: 0; padding: 0; }
+.administration-list > li { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .75rem;
+  padding: .875rem 0; border-top: 1px solid #d9e2db; overflow-wrap: anywhere; }
+.administration-list p { margin: .25rem 0 0; }
+.administration .connected-actions { flex-wrap: wrap; }

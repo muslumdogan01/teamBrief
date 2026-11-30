@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import type { BrowserConfig } from './supabase-client.ts'
@@ -14,7 +14,13 @@ import { requestScope, runMutation } from './session-state.ts'
 import { DecisionForm, LiftForm, ReportForm } from './App.tsx'
 import { decisionStatus, decisionStatusLabels } from './decision-status.ts'
 import { formatDate, incidentLabels, severityLabels } from './reports.ts'
+import { clearAccountFlow, readAccountFlow, rememberInvite } from './account-flow.ts'
 import './App.css'
+
+const Administration = lazy(() => import('./Administration.tsx'))
+const CompleteAccount = lazy(() => import('./AccountAccess.tsx').then(module => ({ default: module.CompleteAccount })))
+const InviteVerification = lazy(() => import('./AccountAccess.tsx').then(module => ({ default: module.InviteVerification })))
+const RecoveryRequest = lazy(() => import('./AccountAccess.tsx').then(module => ({ default: module.RecoveryRequest })))
 
 function message(e: unknown) { return e instanceof Error ? e.message : 'Unable to complete this request. Please try again.' }
 export default function ConnectedApp({ config }: { config: BrowserConfig }) {
@@ -26,6 +32,11 @@ export function AuthApp({ client, environment }: { client: SupabaseClient; envir
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const signedOut = useRef(false)
+  const [flow, setFlow] = useState(readAccountFlow)
+  const [recovery, setRecovery] = useState(false)
+  const [resetRequest, setResetRequest] = useState(false)
+  useEffect(() => { if (flow?.kind === 'invite' && flow.link.token) rememberInvite(flow.link) }, [flow])
+  function closeFlow() { clearAccountFlow(); setFlow(null); setRecovery(false) }
   useEffect(() => {
     let alive = true
     const scope = requestScope()
@@ -33,6 +44,8 @@ export function AuthApp({ client, environment }: { client: SupabaseClient; envir
       scope.invalidate()
       if (signedOut.current && event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return
       if (event === 'SIGNED_IN') signedOut.current = false
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true)
+      if (event === 'SIGNED_OUT') setRecovery(false)
       if (alive) { setUser(session?.user ?? null); setLoading(false) }
     })
     const ticket = scope.ticket()
@@ -49,10 +62,28 @@ export function AuthApp({ client, environment }: { client: SupabaseClient; envir
     catch { setError('Sign out failed. Please retry signing out.'); }
   }
   if (loading) return <main><h1>TeamBrief</h1><p role="status">Loading your session…</p></main>
-  if (!user) return <Login client={client} environment={environment} error={error} retryLogout={logout} />
+  const login = <Login client={client} environment={environment} error={error} retryLogout={logout}
+    invitation={flow?.kind === 'invite'} forgotPassword={() => setResetRequest(true)} />
+  let accountScreen
+  if (resetRequest) accountScreen = <RecoveryRequest client={client} onBack={() => setResetRequest(false)} />
+  else if (flow?.kind === 'recovery' || recovery) {
+    accountScreen = <CompleteAccount client={client} user={user} recovery={recovery}
+      onDone={closeFlow} onBack={closeFlow} onSignOut={logout} />
+  } else if (flow?.kind === 'invite') {
+    accountScreen = user ? <CompleteAccount key={user.id} client={client} user={user} invite={flow.link} recovery={false}
+      onDone={closeFlow} onBack={closeFlow} onSignOut={logout} />
+      : <InviteVerification client={client} link={flow.link} onBack={closeFlow} signIn={login} />
+  }
+  if (accountScreen) return <Suspense fallback={<main role="status">Loading account form…</main>}>
+    {accountScreen}
+  </Suspense>
+  if (!user) return login
   return <SignedInWorkspace key={user.id} client={client} environment={environment} user={user} logout={logout} />
 }
-export function Login({ client, environment, error: external = '', retryLogout }: { client: SupabaseClient; environment: string; error?: string; retryLogout?: () => Promise<void> }) {
+export function Login({ client, environment, error: external = '', retryLogout, invitation, forgotPassword }: {
+  client: SupabaseClient; environment: string; error?: string; retryLogout?: () => Promise<void>;
+  invitation?: boolean; forgotPassword?: () => void
+}) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -63,26 +94,52 @@ export function Login({ client, environment, error: external = '', retryLogout }
     catch (e) { setError(message(e)) }
     finally { setBusy(false) }
   }
-  return <main className="auth-page"><form className="panel report-form" onSubmit={submit}><h1>Sign in to TeamBrief</h1><p>{environment}</p><p>Sign in with the account provided by your pub administrator.</p><div className="field"><label htmlFor="email">Email</label><input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></div><div className="field"><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></div>{(error || external) && <p role="alert" className="error-banner">{error || external}</p>}<button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>{external && retryLogout && <button type="button" onClick={retryLogout}>Retry sign out</button>}</form></main>
+  return <main className="auth-page"><form className="panel report-form" onSubmit={submit}><h1>Sign in to TeamBrief</h1><p>{environment}</p><p>{invitation ? 'Sign in with the email address that received the invitation.' : 'Sign in with your TeamBrief account.'}</p><div className="field"><label htmlFor="email">Email</label><input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></div><div className="field"><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></div>{(error || external) && <p role="alert" className="error-banner">{error || external}</p>}<button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>{forgotPassword && <button type="button" onClick={forgotPassword}>Forgot password?</button>}{external && retryLogout && <button type="button" onClick={retryLogout}>Retry sign out</button>}</form></main>
 }
 function SignedInWorkspace({ client, user, logout, environment }: { client: SupabaseClient; environment: string; user: User; logout: () => Promise<void> }) {
   const [members, setMembers] = useState<Membership[] | null>(null)
   const [error, setError] = useState('')
   const [venue, setVenue] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [owner, setOwner] = useState<boolean | null>(null)
+  const [administration, setAdministration] = useState(false)
   useEffect(() => {
     let alive = true
-    memberships(client, user.id).then(m => { if (alive) { setMembers(m); setVenue(m[0]?.venueId ?? '') } }).catch(e => { if (alive) setError(message(e)) })
+    async function loadOwner() {
+      try {
+        const allowed = checked(await client.rpc('is_teambrief_owner'))
+        if (alive) setOwner(allowed === true)
+      } catch { if (alive) setOwner(false) }
+    }
+    void loadOwner()
+    return () => { alive = false }
+  }, [client, user.id, attempt])
+  useEffect(() => {
+    let alive = true
+    memberships(client, user.id).then(m => {
+      if (alive) {
+        setMembers(m)
+        setVenue(previous => m.find(item => item.venueId === previous)?.venueId ?? m[0]?.venueId ?? '')
+      }
+    }).catch(e => { if (alive) setError(message(e)) })
     return () => { alive = false }
   }, [client, user.id, attempt])
   const member = members?.find(m => m.venueId === venue)
+  if ((owner && members && !member) || (administration && (owner || member?.role === 'manager'))) {
+    return <Suspense fallback={<main role="status">Loading administration…</main>}>
+      <Administration client={client} owner={Boolean(owner)} venue={member?.venueId ?? ''}
+        onBack={member ? () => { setAdministration(false); setAttempt(value => value + 1) } : undefined} onSignOut={logout} />
+    </Suspense>
+  }
   if (member) {
     return <Workspace key={member.venueId} client={client} member={member} user={user} logout={logout}
-      environment={environment} members={members ?? []} onVenueChange={setVenue} />
+      environment={environment} members={members ?? []} onVenueChange={setVenue}
+      administrationLabel={owner ? 'Administration' : member.role === 'manager' ? 'Staff access' : undefined}
+      onAdministration={() => setAdministration(true)} />
   }
   return <><header className="topbar"><strong>TeamBrief</strong><button className="secondary-button" onClick={logout}>Sign out</button></header>
     {error ? <main><p role="alert" className="error-banner">{error}</p><button onClick={() => { setMembers(null); setError(''); setAttempt(n => n + 1) }}>Retry</button></main>
-      : !members ? <main role="status">Loading pub membership…</main>
+      : !members || owner === null ? <main role="status">Loading pub membership…</main>
       : <main><h1>Access not granted</h1><p>Your account has no active pub membership. Ask your pub administrator to assign access.</p></main>}
   </>
 }
@@ -138,9 +195,10 @@ function MobileNavigation({ page, navigate, manager }: { page: Page; navigate: (
   </>
 }
 
-function Workspace({ client, member, user, logout, environment, members, onVenueChange }: {
+function Workspace({ client, member, user, logout, environment, members, onVenueChange, administrationLabel, onAdministration }: {
   client: SupabaseClient; member: Membership; user: User; logout: () => Promise<void>; environment: string
   members: Membership[]; onVenueChange: (venueId: string) => void
+  administrationLabel?: string; onAdministration: () => void
 }) {
   const [data, setData] = useState<Data>(emptyData)
   const [loading, setLoading] = useState(true)
@@ -241,7 +299,8 @@ function Workspace({ client, member, user, logout, environment, members, onVenue
       <a className="brand" href="#" onClick={e => { e.preventDefault(); navigate('home') }}>TeamBrief</a>
       <p>{member.venueName}</p>
       <nav aria-label="Main navigation">{navPages.map(p => <button key={p} className={page === p ? 'nav-item active' : 'nav-item'}
-        aria-current={page === p ? 'page' : undefined} onClick={() => navigate(p)}>{titles[p]}</button>)}</nav>
+        aria-current={page === p ? 'page' : undefined} onClick={() => navigate(p)}>{titles[p]}</button>)}
+        {administrationLabel && <button className="nav-item" onClick={onAdministration}>{administrationLabel}</button>}</nav>
       <div className="profile">{member.name} · {manager ? 'Manager' : 'Staff'}</div>
     </aside>
     <header className="mobile-heading">
@@ -268,6 +327,7 @@ function Workspace({ client, member, user, logout, environment, members, onVenue
         <div><dt>Role</dt><dd>{manager ? 'Manager' : 'Staff'}</dd></div>
       </dl>
       <p className="account-environment">{environment}</p>
+      {administrationLabel && <p><button type="button" className="secondary-button" onClick={onAdministration}>{administrationLabel}</button></p>}
       <button className="secondary-button" onClick={logout}>Sign out</button>
     </section>}
     {notice && <p className="success-banner" role="status">{notice}</p>}
