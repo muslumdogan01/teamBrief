@@ -191,12 +191,13 @@ export function LiftForm({ onSave, showServiceNote = false }: { showServiceNote?
     <textarea id="lift-service-note" ref={noteInput} rows={3} maxLength={10000} required value={serviceNote} aria-describedby="lift-service-help" onChange={e => { setServiceNote(e.target.value); setError('') }} />
   </div>}{error && <p className="field-error" id="lift-error" role="alert">{error}</p>}<div className="form-actions"><button className="primary" type="submit" disabled={pendingSave}>{pendingSave ? 'Saving…' : 'Lift ban with reason'}</button></div></form>
 }
-export function ReportForm({ onSave, actor = 'Müslüm', onDiscardPhoto }: {
+export function ReportForm({ onSave, actor = 'Müslüm', onDiscardPhoto, edit }: {
   actor?: string
-  onSave: (draft: ReportDraft, photo: File | null, progress: (stage: string) => void) => string | null | Promise<string | null>
+  onSave: (draft: ReportDraft, photo: File | null, progress: (stage: string) => void, removeExistingPhoto: boolean) => string | null | Promise<string | null>
   onDiscardPhoto?: (file: File) => void
+  edit?: { draft: ReportDraft; existingPhoto?: React.ReactNode; onCancel: () => void }
 }) {
-  const [draft, setDraft] = useState<ReportDraft>({ label: '', occurredAt: '', incidentType: '', severity: 'medium', appearance: '', description: '' })
+  const [draft, setDraft] = useState<ReportDraft>(() => edit?.draft ?? { label: '', occurredAt: '', incidentType: '', severity: 'medium', appearance: '', description: '' })
   const [errors, setErrors] = useState<FormErrors>({})
   const [saveError, setSaveError] = useState('')
   const [maxDate, setMaxDate] = useState(localDateTime())
@@ -204,6 +205,7 @@ export function ReportForm({ onSave, actor = 'Müslüm', onDiscardPhoto }: {
   const saving = useRef(false)
   const [pendingSave, setPendingSave] = useState(false)
   const [photo, setPhoto] = useState<File | null>(null)
+  const [removeExistingPhoto, setRemoveExistingPhoto] = useState(false)
   const [decodedPhoto, setDecodedPhoto] = useState<File | null>(null)
   const [photoError, setPhotoError] = useState('')
   const [checkingPhoto, setCheckingPhoto] = useState(false)
@@ -254,7 +256,7 @@ export function ReportForm({ onSave, actor = 'Müslüm', onDiscardPhoto }: {
     setPendingSave(true)
     setSaveError('')
     setProgress('')
-    try { const failure = await onSave(draft, photo, setProgress); if (failure) setSaveError(failure) }
+    try { const failure = await onSave(draft, photo, setProgress, removeExistingPhoto); if (failure) setSaveError(failure) }
     catch { setSaveError('Unable to save the incident. Please try again.') }
     finally { saving.current = false; setPendingSave(false) }
   }
@@ -263,7 +265,7 @@ export function ReportForm({ onSave, actor = 'Müslüm', onDiscardPhoto }: {
   }
   const error = (field: keyof ReportDraft) => errors[field] && <span className="field-error" id={`${field}-error`}>{errors[field]}</span>
   return <form className="panel report-form" ref={form} onSubmit={submit} noValidate>
-    <div className="section-heading"><h2>Incident details</h2><span className="muted">{onDiscardPhoto ? 'Incident details are required' : 'All fields are required'}</span></div>
+    <div className="section-heading"><h2>{edit ? 'Edit report' : 'Incident details'}</h2><span className="muted">{onDiscardPhoto ? 'Incident details are required' : 'All fields are required'}</span></div>
     <fieldset className="form-grid incident-fields" disabled={pendingSave}>
       <div className="field"><label htmlFor="label">Short label for the person</label><p id="label-help">Use a short label to help you recognise the person. For example: “Guest in a blue jacket”.</p><input {...fieldProps('label')} value={draft.label} maxLength={100} placeholder="e.g. Guest in a blue jacket" onChange={e => update('label', e.target.value)} />{error('label')}</div>
       <div className="field"><label htmlFor="occurredAt">Incident date and time</label><p id="occurredAt-help">Enter when the incident happened in your local time zone. Future dates and times are not allowed.</p><input {...fieldProps('occurredAt')} type="datetime-local" max={maxDate} value={draft.occurredAt} onFocus={() => setMaxDate(localDateTime())} onChange={e => update('occurredAt', e.target.value)} />{error('occurredAt')}</div>
@@ -275,9 +277,10 @@ export function ReportForm({ onSave, actor = 'Müslüm', onDiscardPhoto }: {
     {onDiscardPhoto && <fieldset className="photo-fields" disabled={pendingSave}>
       <legend>Incident photo (optional)</legend>
       <p id="incident-photo-help">JPEG, PNG or WebP, up to 5 MB. Choose a file or use your phone’s camera.</p>
+      {edit?.existingPhoto && !photo && !removeExistingPhoto && edit.existingPhoto}
       <div className="photo-picker-actions">
         <label className="photo-picker-button">
-          {photo ? 'Replace photo' : 'Choose photo'}
+          {photo || (edit?.existingPhoto && !removeExistingPhoto) ? 'Replace photo' : 'Choose photo'}
           <input type="file" accept={photoAccept} aria-describedby="incident-photo-help" onChange={e => {
             const file = e.currentTarget.files?.[0]
             e.currentTarget.value = ''
@@ -292,19 +295,27 @@ export function ReportForm({ onSave, actor = 'Müslüm', onDiscardPhoto }: {
             if (file) void choosePhoto(file)
           }} />
         </label>
-        {(photo || photoError) && <button type="button" onClick={removePhoto}>Remove photo</button>}
+        {(photo || photoError) && <button type="button" onClick={removePhoto}>{edit ? 'Discard selected photo' : 'Remove photo'}</button>}
+        {edit?.existingPhoto && !photo && !photoError && <button type="button" onClick={() => {
+          setRemoveExistingPhoto(value => !value)
+          setSaveError('')
+        }}>{removeExistingPhoto ? 'Keep current photo' : 'Remove current photo'}</button>}
       </div>
+      {removeExistingPhoto && !photo && <p>The current photo will be removed when you save.</p>}
       {photoPending && <p role="status">Checking photo…</p>}
       {preview && !photoError && <img key={preview} className="draft-photo" src={preview} alt="Selected incident photo preview"
         onLoad={() => setDecodedPhoto(photo)}
         onError={() => setPhotoError('Unable to display this photo. Choose another file or remove it.')} />}
       {photoError && <p className="field-error" role="alert">{photoError}</p>}
     </fieldset>}
-    <p className="info-note">Reported by: <strong>{actor}</strong> · New reports are saved as “Awaiting review”. A report does not automatically create a service ban.</p>
+    {!edit && <p className="info-note">Reported by: <strong>{actor}</strong> · New reports are saved as “Awaiting review”. A report does not automatically create a service ban.</p>}
     {Object.keys(errors).some(key => errors[key as keyof ReportDraft]) && <p className="field-error" role="alert">Please check the highlighted fields.</p>}
     {saveError && <p className="error-banner" role="alert">{saveError}</p>}
     {pendingSave && progress && <p role="status">{progress}</p>}
-    <div className="form-actions"><button className="primary" type="submit" disabled={pendingSave || photoPending || Boolean(photoError)}>{pendingSave ? 'Saving…' : 'Submit report →'}</button></div>
+    <div className="form-actions">
+      {edit && <button className="secondary-button" type="button" disabled={pendingSave} onClick={edit.onCancel}>Cancel</button>}
+      <button className="primary" type="submit" disabled={pendingSave || photoPending || Boolean(photoError)}>{pendingSave ? 'Saving…' : edit ? 'Save changes' : 'Submit report →'}</button>
+    </div>
   </form>
 }
 export default App

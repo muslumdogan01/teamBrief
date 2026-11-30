@@ -5,7 +5,8 @@ import type { BrowserConfig } from './supabase-client.ts'
 import { checked, createDecision, emptyData, liftDecision, loadData, loadTeamTotals, memberships } from './backend.ts'
 import type { Data, Incident, Membership, ServerDecision, TeamTotals } from './backend.ts'
 import { discardIncidentPhoto, submitIncident } from './incident-photo-backend.ts'
-import type { PhotoSubmission } from './incident-photo-backend.ts'
+import { editDraft, editIncident, withdrawIncident } from './incident-report-changes.ts'
+import type { EditPhoto } from './incident-report-changes.ts'
 import { ActiveBanDetail, ActiveBanDirectory } from './ActiveBanDirectory.tsx'
 import { Updates } from './Updates.tsx'
 import { IncidentPhoto } from './IncidentPhoto.tsx'
@@ -148,6 +149,7 @@ function Workspace({ client, member, user, logout, environment, members, onVenue
   const [page, setPage] = useState<Page>('home')
   const heading = useRef<HTMLHeadingElement>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [reportChange, setReportChange] = useState<{ action: 'edit' | 'withdraw'; report: Incident } | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [homeQuery, setHomeQuery] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
@@ -184,7 +186,7 @@ function Workspace({ client, member, user, logout, environment, members, onVenue
     try {
       await runMutation(write, async () => { if (!lifetime.current(ticket)) throw new Error('Account changed.'); await refresh() })
       // Refresh starts a new generation; unmounted workspaces cannot publish data.
-      if (lifetime.current(ticket)) { setNotice('Saved successfully.'); setSelected(null); setPage(next) }
+      if (lifetime.current(ticket)) { setNotice('Saved successfully.'); setSelected(null); setReportChange(null); setPage(next) }
       return null
     } catch (e) {
       const failure = message(e)
@@ -202,13 +204,15 @@ function Workspace({ client, member, user, logout, environment, members, onVenue
   }
   const incidentsById = useMemo(() => new Map(data.incidents.map(report => [report.id, report])), [data.incidents])
   const mine = data.incidents.filter(r => r.reportedBy === member.userId)
-  const pending = data.incidents.filter(r => !r.decision)
+  const pending = data.incidents.filter(r => !r.decision && !r.withdrawal)
+  const withdrawn = manager ? data.incidents.filter(r => r.withdrawal) : []
   const incident = selected ? incidentsById.get(selected) : undefined
+  const canEditIncident = incident?.reportedBy === member.userId && !incident.decision && !incident.withdrawal
   const historyDecision = page === 'history' ? data.decisions.find(d => d.id === selected) : undefined
   const directoryPage = page === 'home' || page === 'active'
   const banProps = { client, venueId: member.venueId, now, refreshVersion }
   function navigate(p: Page) {
-    setPage(p); setSelected(null); setNotice('')
+    setPage(p); setSelected(null); setReportChange(null); setNotice('')
     window.scrollTo(0, 0)
     window.requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
   }
@@ -224,7 +228,9 @@ function Workspace({ client, member, user, logout, environment, members, onVenue
     return items.length ? <ul className="report-list">{items.map(report => <li key={report.id} className="report-with-photo">
       {incidentPhoto(report, true)}
       <button className="report-row status-report-row" onClick={() => setSelected(report.id)}>
-        <span className="status-row-heading"><strong>{report.label}</strong>{showStatus && <DecisionStatus decision={report.decision} />}</span>
+        <span className="status-row-heading"><strong>{report.label}</strong>{showStatus && (report.withdrawal
+          ? <span className="badge decision-status">Withdrawn</span>
+          : <DecisionStatus decision={report.decision} />)}</span>
         <StatusDate label="Incident date" value={report.occurredAt} />
       </button>
     </li>)}</ul> : <p className="empty">No incidents to show.</p>
@@ -283,7 +289,36 @@ function Workspace({ client, member, user, logout, environment, members, onVenue
     {page !== 'account' && (loading ? (!directoryPage && page !== 'updates' && <p role="status">Loading team records…</p>) : (error && page !== 'create') || !allowed
       ? (!directoryPage && page !== 'updates' && <p>Records are unavailable. Refresh to try again.</p>) : <>
     {page === 'create' && <ConnectedReportForm client={client} member={member} save={write => mutate(write, 'mine', true)} />}
-    {(page === 'mine' || page === 'review') && (incident ? <><button onClick={() => setSelected(null)}>← Back</button><FullIncident incident={incident}>{incidentPhoto(incident)}</FullIncident>{incident.decision ? decisionView(incident.decision) : page === 'review' && manager ? <DecisionForm actor={member.name} key={incident.id} onSave={draft => mutate(() => createDecision(client, member.venueId, incident.id, draft), 'review')} /> : <p>Awaiting review.</p>}</> : list(page === 'mine' ? mine : pending, page === 'mine'))}
+    {(page === 'mine' || page === 'review') && reportChange && (reportChange.action === 'edit'
+      ? <ConnectedReportForm client={client} member={member} edit={reportChange.report}
+        onCancel={() => setReportChange(null)} save={write => mutate(write, page)} />
+      : <WithdrawReportForm report={reportChange.report} onCancel={() => setReportChange(null)}
+        onSave={(operationId, reason) => mutate(() => withdrawIncident(client, member.venueId, reportChange.report, operationId, reason), 'mine')} />)}
+    {(page === 'mine' || page === 'review') && !reportChange && (incident ? <>
+      <button className="text-button" onClick={() => setSelected(null)}>← Back</button>
+      <FullIncident incident={incident} onEdit={canEditIncident
+        ? () => setReportChange({ action: 'edit', report: incident })
+        : undefined}>{incidentPhoto(incident)}</FullIncident>
+      {incident.withdrawal ? <section className="panel detail incident-change-details">
+        <h2>Withdrawn</h2>
+        <p><StatusDate label="Withdrawn on" value={incident.withdrawal.at} /></p>
+        <dl><div className="wide"><dt>Reason</dt><dd>{incident.withdrawal.reason}</dd></div></dl>
+      </section> : incident.decision ? decisionView(incident.decision)
+        : page === 'review' && manager ? <DecisionForm actor={member.name} key={incident.id}
+          onSave={draft => mutate(() => createDecision(client, member.venueId, incident.id, draft), 'review')} />
+        : <>
+          <p>Awaiting review.</p>
+          {canEditIncident && <div className="connected-actions">
+            <button className="secondary-button" onClick={() => setReportChange({ action: 'withdraw', report: incident })}>Withdraw report</button>
+          </div>}
+        </>}
+    </> : page === 'mine' ? list(mine, true) : <>
+      {list(pending, false)}
+      {withdrawn.length > 0 && <section className="incident-change-details" aria-label="Withdrawn reports">
+        <h2>Withdrawn reports</h2>
+        {list(withdrawn, true)}
+      </section>}
+    </>)}
     {page === 'history' && manager && (historyDecision ? <>
       <button onClick={() => setSelected(null)}>← Back</button>
       {(() => {
@@ -319,12 +354,15 @@ function StatusDate({ label, value }: { label: string; value: string }) {
   return <span className="record-date">{label} <time dateTime={value}>{formatDate(value)}</time></span>
 }
 
-function ConnectedReportForm({ client, member, save }: {
+function ConnectedReportForm({ client, member, save, edit, onCancel }: {
   client: SupabaseClient
   member: Membership
   save: (write: () => Promise<unknown>) => Promise<string | null>
+  edit?: Incident
+  onCancel?: () => void
 }) {
-  const attempt = useRef<PhotoSubmission | null>(null)
+  const attempt = useRef<{ reportId: string; photo?: EditPhoto } | null>(null)
+  const operation = useRef<{ payload: string; id: string } | null>(null)
   const upload = useRef<AbortController | null>(null)
   const venueId = member.venueId
   useEffect(() => () => {
@@ -343,21 +381,85 @@ function ConnectedReportForm({ client, member, save }: {
     attempt.current = { reportId: current.reportId }
   }
 
-  return <ReportForm actor={member.name} onDiscardPhoto={discard} onSave={(draft, file, progress) => {
+  return <ReportForm actor={member.name} edit={edit && onCancel ? {
+    draft: editDraft(edit), onCancel,
+    existingPhoto: edit.photo && <IncidentPhoto client={client} photo={edit.photo} label={edit.label} />,
+  } : undefined} onDiscardPhoto={discard} onSave={(draft, file, progress, removePhoto) => {
     const previous = attempt.current
-    const current: PhotoSubmission = {
-      reportId: previous?.reportId ?? crypto.randomUUID(),
+    const current = {
+      reportId: edit?.id ?? previous?.reportId ?? crypto.randomUUID(),
       photo: file ? (previous?.photo?.file === file ? previous.photo : { file, uploadId: crypto.randomUUID() }) : undefined,
     }
     attempt.current = current
     upload.current = new AbortController()
     const signal = upload.current.signal
-    return save(() => submitIncident(client, venueId, draft, current, stage => {
+    const showProgress = (stage: string) => {
       if (!signal.aborted) progress(stage)
-    }, signal))
+    }
+    if (edit) {
+      const payload = JSON.stringify([draft, current.photo?.uploadId, removePhoto])
+      const id = operation.current?.payload === payload ? operation.current.id : crypto.randomUUID()
+      operation.current = { payload, id }
+      return save(() => editIncident(client, venueId, edit, draft, id, current.photo ?? null, removePhoto, showProgress, signal))
+    }
+    return save(() => submitIncident(client, venueId, draft, current, showProgress, signal))
   }} />
 }
 
-function FullIncident({ incident: r, children }: { incident: Incident; children: React.ReactNode }) {
-  return <section className="panel detail"><h2>{r.label}</h2>{children}<dl><div><dt>Reported by account</dt><dd>{r.reportedBy}</dd></div><div><dt>Incident time</dt><dd>{formatDate(r.occurredAt)}</dd></div><div><dt>Incident type</dt><dd>{incidentLabels[r.incidentType]}</dd></div><div><dt>Suggested severity</dt><dd>{severityLabels[r.severity]}</dd></div><div className="wide"><dt>Identifying description</dt><dd>{r.appearance}</dd></div><div className="wide"><dt>Incident description</dt><dd>{r.description}</dd></div></dl></section>
+function WithdrawReportForm({ report, onCancel, onSave }: {
+  report: Incident
+  onCancel: () => void
+  onSave: (id: string, reason: string) => Promise<string | null>
+}) {
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const saving = useRef(false)
+  const operation = useRef<{ reason: string; id: string } | null>(null)
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (saving.current) return
+    const value = reason.trim()
+    if (!value) { setError('Enter a reason for withdrawing the report.'); return }
+    const id = operation.current?.reason === value ? operation.current.id : crypto.randomUUID()
+    operation.current = { reason: value, id }
+    saving.current = true
+    setPending(true)
+    setError('')
+    try { setError(await onSave(id, value) ?? '') }
+    finally { saving.current = false; setPending(false) }
+  }
+  return <form className="panel detail incident-withdraw-form" onSubmit={submit}>
+    <h2>Withdraw report</h2>
+    <p>Withdraw <strong>{report.label}</strong> from the review queue? You and your pub managers will still be able to see the report and the reason.</p>
+    <div className="field">
+      <label htmlFor="withdraw-reason">Reason for withdrawal</label>
+      <textarea id="withdraw-reason" required maxLength={10000} rows={4} disabled={pending}
+        value={reason} onChange={event => { setReason(event.target.value); setError('') }} />
+    </div>
+    {error && <p className="error-banner" role="alert">{error}</p>}
+    <div className="form-actions">
+      <button className="secondary-button" type="button" onClick={onCancel} disabled={pending}>Cancel</button>
+      <button className="primary" type="submit" disabled={pending}>{pending ? 'Withdrawing…' : 'Confirm withdrawal'}</button>
+    </div>
+  </form>
+}
+
+function FullIncident({ incident: r, children, onEdit }: {
+  incident: Incident
+  children: React.ReactNode
+  onEdit?: () => void
+}) {
+  return <section className="panel detail">
+    <h2>{r.label}</h2>
+    {onEdit && <button type="button" className="primary incident-edit-button" onClick={onEdit}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m14.5 5.5 4 4M4 20l4.6-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
+      </svg>
+      Edit report
+    </button>}
+    {children}
+    <dl><div><dt>Reported by account</dt><dd>{r.reportedBy}</dd></div><div><dt>Incident time</dt><dd>{formatDate(r.occurredAt)}</dd></div><div><dt>Incident type</dt><dd>{incidentLabels[r.incidentType]}</dd></div><div><dt>Suggested severity</dt><dd>{severityLabels[r.severity]}</dd></div><div className="wide"><dt>Identifying description</dt><dd>{r.appearance}</dd></div><div className="wide"><dt>Incident description</dt><dd>{r.description}</dd></div></dl>
+  </section>
 }

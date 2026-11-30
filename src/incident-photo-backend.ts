@@ -9,6 +9,26 @@ export function photoRequest(venueId: string, reportId: string, uploadId: string
 
 export type PhotoSubmission = { reportId: string; photo?: { file: File; uploadId: string } }
 
+export async function uploadIncidentPhoto(
+  client: SupabaseClient,
+  reserve: () => PromiseLike<{ data: { object_path: string; uploaded: boolean } | null; error: { message: string } | null }>,
+  file: File, progress: (stage: string) => void, signal?: AbortSignal,
+) {
+  const contentType = await validateIncidentPhoto(file)
+  signal?.throwIfAborted()
+  progress('Preparing photo upload…')
+  const reservation = checked(await reserve())
+  if (!reservation) throw new Error('Unable to prepare the photo upload. Please retry.')
+  signal?.throwIfAborted()
+  if (!reservation.uploaded) {
+    progress('Uploading photo…')
+    const content = file.slice(0, file.size, contentType)
+    const { error } = await client.storage.from(photoBucket).upload(reservation.object_path, content, { contentType, upsert: false, cacheControl: '0' })
+    if (error) throw new Error('Photo upload could not be confirmed. Retry submitting the report, or replace the photo.')
+  }
+  return reservation.object_path
+}
+
 export async function submitIncident(
   client: SupabaseClient, venueId: string, draft: ReportDraft, attempt: PhotoSubmission,
   progress: (stage: string) => void, signal?: AbortSignal,
@@ -16,20 +36,9 @@ export async function submitIncident(
   let path: string | null = null
   if (attempt.photo) {
     const { file, uploadId } = attempt.photo
-    const contentType = await validateIncidentPhoto(file)
-    signal?.throwIfAborted()
-    progress('Preparing photo upload…')
-    const reservation = checked(await client.rpc('prepare_incident_photo', photoRequest(venueId, attempt.reportId, uploadId)).single<{ object_path: string; uploaded: boolean }>())
-    if (!reservation) throw new Error('Unable to prepare the photo upload. Please retry.')
-    path = reservation.object_path
-    signal?.throwIfAborted()
-    if (!reservation.uploaded) {
-      progress('Uploading photo…')
-      // Use the validated type even if a browser returned a File without a MIME type.
-      const content = file.slice(0, file.size, contentType)
-      const { error } = await client.storage.from(photoBucket).upload(path, content, { contentType, upsert: false, cacheControl: '0' })
-      if (error) throw new Error('Photo upload could not be confirmed. Retry submitting the report, or replace the photo.')
-    }
+    path = await uploadIncidentPhoto(client, () =>
+      client.rpc('prepare_incident_photo', photoRequest(venueId, attempt.reportId, uploadId)).single(),
+    file, progress, signal)
   }
 
   signal?.throwIfAborted()

@@ -53,7 +53,7 @@ export function IncidentPhoto({ client, photo, label, compact = false }: {
         <img src={url} alt={`Incident photo for ${label}`} onError={() => setPhotoState({ path, file: null })} />
       </button>
       <dialog ref={dialog} className="photo-dialog" aria-label={`Incident photo for ${label}`} onClose={() => opener.current?.focus()}>
-        <form method="dialog"><button autoFocus>Close photo</button></form>
+        <div><button type="button" autoFocus onClick={() => dialog.current?.close()}>Close photo</button></div>
         <img src={url} alt={`Incident photo for ${label}`} />
       </dialog>
     </>}

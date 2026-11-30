@@ -12,6 +12,7 @@
     "prepare:local": "node --experimental-strip-types scripts/prepare-local.mjs",
     "test:local": "node --experimental-strip-types scripts/test-local.mjs",
     "test:local:photos": "node --experimental-strip-types scripts/test-local-photos.mjs",
+    "test:local:report-changes": "node --experimental-strip-types scripts/test-local-report-changes.mjs",
     "cleanup:local:photos": "node --experimental-strip-types scripts/cleanup-local-photos.mjs"
   },
   "dependencies": {

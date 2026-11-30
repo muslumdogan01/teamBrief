@@ -285,6 +285,12 @@ button:disabled { cursor: wait; opacity: .65; }
 .connected-shell .sidebar { overflow-y: auto; overflow-wrap: anywhere; }
 .connected-shell .sidebar .profile { display: block; }
 .connected-workspace .report-form .info-note { overflow-wrap: anywhere; }
+.connected-workspace .form-actions { flex-wrap: wrap; gap: .6rem; }
+.incident-change-details { margin-top: 1rem; }
+.incident-change-details h2 { margin-bottom: .75rem; }
+.incident-edit-button { margin-block: .75rem; }
+.incident-withdraw-form { overflow-wrap: anywhere; }
+.incident-withdraw-form textarea { margin-top: .5rem; }
 .account-details { max-width: 42rem; }
 .account-details dl { margin: 0 0 1.5rem; gap: 1rem 1.5rem; }
 .account-details dt { margin-bottom: .2rem; }

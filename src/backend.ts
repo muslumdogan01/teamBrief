@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { IncidentType, Severity, ReportDraft } from './reports.ts'
 import type { DecisionDraft } from './decisions.ts'
 export type Membership = { venueId: string; venueName: string; userId: string; role: 'employee' | 'manager'; name: string }
-export type Incident = { id: string; label: string; occurredAt: string; createdAt: string; incidentType: IncidentType; severity: Severity; appearance: string; description: string; reportedBy: string; decision: ServerDecision | null; photo?: IncidentPhotoRef }
+export type Incident = { id: string; label: string; occurredAt: string; createdAt: string; incidentType: IncidentType; severity: Severity; appearance: string; description: string; reportedBy: string; decision: ServerDecision | null; photo?: IncidentPhotoRef; revision: number; withdrawal: { at: string; reason: string } | null }
 export type ServerDecision = { id: string; reportId: string; kind: 'ban' | 'no-ban'; explanation: string; severity: Severity | null; instruction: string | null; reviewAt: string | null; decidedBy: string; decidedAt: string; liftedAt: string | null; liftedBy: string | null; liftReason: string | null }
 export type History = { id: string; decisionId: string; event: string; actorId: string; at: string; reason: string }
 export type IncidentPhotoRef = { reportId: string; path: string }
@@ -20,6 +20,8 @@ export function mapIncident(r: Row): Incident {
     id: r.id, label: r.label, occurredAt: r.occurred_at, createdAt: r.created_at,
     incidentType: r.incident_type, severity: r.severity, appearance: r.appearance,
     description: r.description, reportedBy: r.reported_by,
+    revision: r.revision ?? 0,
+    withdrawal: r.withdrawn_at ? { at: r.withdrawn_at, reason: r.withdrawal_reason } : null,
     decision: decision ? mapDecision(decision) : null,
     photo: photo ? { reportId: r.id, path: photo.object_path } : undefined,
   }
