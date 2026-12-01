@@ -427,3 +427,6 @@ enabled = true
 
 [functions.account-invites]
 verify_jwt = false
+
+[functions.incident-cleanup]
+verify_jwt = false

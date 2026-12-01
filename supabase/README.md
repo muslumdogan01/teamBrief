@@ -148,3 +148,26 @@ pub memberships, so an Owner needs a pub membership to use its incident features
    invitation and recovery with explicitly approved recipients before sending
    general invitations. Never put SMTP or privileged Supabase keys into Vite or
    browser configuration.
+
+## Owner incident deletion
+
+Administration offers report search and deletion for the selected pub to Owners.
+The database compares the confirmed label and linked-data summary while holding
+the incident and decision locks. It removes the report and its dependencies in
+one transaction, retaining the Owner UUID, timestamp, pub UUID, report UUID and
+reason in the private deletion audit. Supabase Storage deletion runs separately.
+A failed or interrupted cleanup stays visible in Administration for retry, even
+after signing out. Existing backups may still contain the original data.
+
+Apply the new migration to the local stack with
+`npx --no-install supabase migration up --local`. With local Storage running,
+serve `incident-cleanup` through the local Edge Runtime using the existing
+`TEAMBRIEF_APP_ORIGIN` secret. Run `npm run test:local:incident-deletion` against
+the fictional local fixture accounts. The test briefly installs a Storage
+failure trigger scoped to a single synthetic object and removes the trigger
+after testing. The synthetic deletion audit remains available for inspection.
+
+For a separately authorized rollout, the frontend requires both the migration
+and the `incident-cleanup` Edge Function. It uses the same server-side
+`TEAMBRIEF_APP_ORIGIN` as `account-invites`. The Edge Function checks Owner access
+using the caller's Auth context before invoking the service-role Storage API.

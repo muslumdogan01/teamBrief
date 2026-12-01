@@ -1,3 +1,4 @@
+import AccountButton from './AccountButton.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
@@ -20,14 +21,16 @@ export function RecoveryRequest({ client, onBack }: { client: SupabaseClient; on
     catch { /* Return the same response regardless of account existence. */ }
     finally { pending.current = false; setBusy(false); setSent(true) }
   }
-  return <main className="auth-page"><form className="panel report-form" onSubmit={submit}>
+  return <main className="auth-page"><form className="panel account-card account-form" onSubmit={submit}>
     <h1>Reset your password</h1>
     {sent ? <p role="status">If an account exists for that email, a reset link will arrive shortly.</p> : <>
-      <label className="field">Email<input type="email" autoComplete="email" required value={email}
+      <label className="account-field">Email<input type="email" autoComplete="email" required value={email}
         onChange={event => setEmail(event.target.value)} /></label>
-      <button className="primary" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
     </>}
-    <button type="button" onClick={onBack}>Back to sign in</button>
+    <div className="account-actions">
+      {!sent && <AccountButton type="submit" variant="primary" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</AccountButton>}
+      <AccountButton onClick={onBack}>Back to sign in</AccountButton>
+    </div>
   </form></main>
 }
 
@@ -36,8 +39,10 @@ export function InviteVerification({ client, link, onBack, signIn }: {
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (!link.token) return <main className="auth-page"><section className="panel report-form">
-    <h1>Invitation unavailable</h1><p>Ask your pub administrator for a new link.</p><button onClick={onBack}>Back to sign in</button>
+  if (!link.token) return <main className="auth-page"><section className="panel account-card account-form">
+    <h1>Invitation unavailable</h1>
+    <p>Ask your pub administrator for a new link.</p>
+    <div className="account-actions"><AccountButton onClick={onBack}>Back to sign in</AccountButton></div>
   </section></main>
   if (!link.proof) return signIn
   async function verify() {
@@ -51,12 +56,14 @@ export function InviteVerification({ client, link, onBack, signIn }: {
     } catch (error) { setError(accountError(error)) }
     finally { setBusy(false) }
   }
-  return <main className="auth-page"><section className="panel report-form">
+  return <main className="auth-page"><section className="panel account-card account-form">
     <h1>Activate your TeamBrief account</h1>
     <p>Verify your invitation to set up your account.</p>
     {error && <p className="error-banner" role="alert">{error}</p>}
-    <button className="primary" onClick={verify} disabled={busy}>{busy ? 'Verifying…' : 'Verify invitation'}</button>
-    <button onClick={onBack}>Back to sign in</button>
+    <div className="account-actions">
+      <AccountButton variant="primary" onClick={verify} disabled={busy}>{busy ? 'Verifying…' : 'Verify invitation'}</AccountButton>
+      <AccountButton onClick={onBack}>Back to sign in</AccountButton>
+    </div>
   </section></main>
 }
 
@@ -108,24 +115,29 @@ export function CompleteAccount({ client, user, invite, recovery, onDone, onBack
   }
 
   const valid = invite ? Boolean(invite.token && user) : Boolean(user && recovery)
-  return <main className="auth-page"><form className="panel report-form" onSubmit={submit}>
+  const showSubmit = valid && (!invite || inviteStatus === 'setup' || inviteStatus === 'ready')
+  return <main className="auth-page"><form className="panel account-card account-form" onSubmit={submit}>
     <h1>{invite ? 'Accept your invitation' : 'Choose a new password'}</h1>
     {!valid ? <p>This link is invalid or has expired. Request a new link to continue.</p>
       : invite && inviteStatus === 'loading' ? <p role="status">Checking invitation…</p>
       : invite && inviteStatus === 'unavailable' ? <p role="alert" className="error-banner">{error}</p> : <>
       {invite && <p>Signed in as <strong>{user?.email}</strong>. Use the email address that received the invitation.</p>}
-      {setup && <label className="field">Name<input autoComplete="name" required maxLength={100} value={name}
+      {setup && <label className="account-field">Name<input autoComplete="name" required maxLength={100} value={name}
         onChange={event => setName(event.target.value)} /></label>}
       {changePassword && <>
-        <label className="field">New password<input type="password" autoComplete="new-password" required minLength={12}
+        <label className="account-field">New password<input type="password" autoComplete="new-password" required minLength={12}
           value={password} onChange={event => setPassword(event.target.value)} /></label>
-        <label className="field">Confirm new password<input type="password" autoComplete="new-password" required minLength={12}
+        <label className="account-field">Confirm new password<input type="password" autoComplete="new-password" required minLength={12}
           value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
       </>}
       {error && <p role="alert" className="error-banner">{error}</p>}
-      <button className="primary" disabled={busy}>{busy ? 'Saving…' : invite ? 'Accept invitation' : 'Save new password'}</button>
     </>}
-    {invite && user && <button type="button" disabled={busy} onClick={onSignOut}>Sign out to switch account</button>}
-    <button type="button" disabled={busy} onClick={onBack}>{user ? 'Continue without this link' : 'Back to sign in'}</button>
+    <div className="account-actions">
+      {showSubmit && <AccountButton type="submit" variant="primary" disabled={busy}>
+        {busy ? 'Saving…' : invite ? 'Accept invitation' : 'Save new password'}
+      </AccountButton>}
+      {invite && user && <AccountButton disabled={busy} onClick={onSignOut}>Sign out to switch account</AccountButton>}
+      <AccountButton disabled={busy} onClick={onBack}>{user ? 'Continue without this link' : 'Back to sign in'}</AccountButton>
+    </div>
   </form></main>
 }

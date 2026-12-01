@@ -1,8 +1,10 @@
+import AccountButton from './AccountButton.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { accountError, inviteRequest } from './account-flow.ts'
 import { checked } from './backend.ts'
+import IncidentDeletion from './IncidentDeletion.tsx'
 
 type Role = 'staff' | 'manager'
 type Pub = { id: string; name: string }
@@ -78,20 +80,20 @@ export default function Administration({ client, owner, venue: initialVenue, onB
   }
 
   return <div className="administration">
-    <header className="topbar"><strong>TeamBrief</strong><div className="connected-actions">
-      {onBack && <button type="button" onClick={onBack}>Back to workspace</button>}
-      <button type="button" onClick={onSignOut}>Sign out</button>
+    <header className="topbar"><strong>TeamBrief</strong><div className="account-actions">
+      {onBack && <AccountButton type="button" onClick={onBack}>Back to workspace</AccountButton>}
+      <AccountButton type="button" onClick={onSignOut}>Sign out</AccountButton>
     </div></header>
     <main className="administration-content">
       <h1>{owner ? 'Administration' : 'Staff access'}</h1>
       {notice && <p className="success-banner" role="status">{notice}</p>}
       {error && <p className="error-banner" role="alert">{error}</p>}
-      {owner && <form className="panel report-form" onSubmit={createPub}>
+      {owner && <form className="panel account-card account-form" onSubmit={createPub}>
         <h2>Create a pub</h2>
-        <label className="field">Pub name<input required maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
-        <button className="primary" disabled={busy}>Create pub</button>
+        <label className="account-field">Pub name<input required maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
+        <div className="account-actions"><AccountButton type="submit" variant="primary" disabled={busy}>Create pub</AccountButton></div>
       </form>}
-      {owner && data && data.venues.length > 0 && <label className="field panel detail">Manage pub
+      {owner && data && data.venues.length > 0 && <label className="panel account-card account-field">Manage pub
         <select disabled={busy} value={venue} onChange={event => {
           setLoading(true); setVenue(event.target.value); setNotice(''); setError('')
         }}>{data.venues.map(pub => <option key={pub.id} value={pub.id}>{pub.name}</option>)}</select>
@@ -99,45 +101,46 @@ export default function Administration({ client, owner, venue: initialVenue, onB
       {loading && <p role="status">Loading pub access…</p>}
       {data && !loading && venue && <>
         {!owner && <h2>{data.venues.find(pub => pub.id === venue)?.name}</h2>}
-        <form className="panel report-form" onSubmit={invite}>
+        <form className="panel account-card account-form" onSubmit={invite}>
           <h2>Invite a pub member</h2>
-          <label className="field">Email<input type="email" autoComplete="off" required maxLength={254}
+          <label className="account-field">Email<input type="email" autoComplete="off" required maxLength={254}
             value={email} onChange={event => setEmail(event.target.value)} /></label>
-          {owner && <label className="field">Membership role<select value={role}
+          {owner && <label className="account-field">Membership role<select value={role}
             onChange={event => setRole(event.target.value === 'manager' ? 'manager' : 'staff')}>
             <option value="staff">Staff</option><option value="manager">Manager</option>
           </select></label>}
-          <button className="primary" disabled={busy}>Send invitation</button>
+          <div className="account-actions"><AccountButton type="submit" variant="primary" disabled={busy}>Send invitation</AccountButton></div>
         </form>
-        <section className="panel detail">
+        <section className="panel account-card account-form">
           <h2>Pub members</h2>
           {data.members.length === 0 && <p>No members yet.</p>}
           <ul className="administration-list">{data.members.map(member => <li key={member.id}>
             <div><strong>{member.name}</strong><div>{member.email}</div>
               <p>{roleName(member.role)}{member.owner ? ' · Owner' : ''} · {member.active ? 'Active' : 'Disabled'}</p></div>
-            {(owner || (member.role === 'staff' && member.active && !member.owner)) && <div className="connected-actions">
-              {owner && <button disabled={busy} onClick={() => changeAccess(member, member.role === 'manager' ? 'staff' : 'manager', member.active)}>
+            {(owner || (member.role === 'staff' && member.active && !member.owner)) && <div className="account-actions">
+              {owner && <AccountButton disabled={busy} onClick={() => changeAccess(member, member.role === 'manager' ? 'staff' : 'manager', member.active)}>
                 Change to {member.role === 'manager' ? 'Staff' : 'Manager'}
-              </button>}
-              <button disabled={busy} onClick={() => changeAccess(member, member.role, !member.active)}>
+              </AccountButton>}
+              <AccountButton variant={member.active ? 'danger' : 'secondary'} disabled={busy} onClick={() => changeAccess(member, member.role, !member.active)}>
                 {member.active ? 'Disable access' : 'Enable access'}
-              </button>
+              </AccountButton>
             </div>}
           </li>)}</ul>
         </section>
-        <section className="panel detail">
+        <section className="panel account-card account-form">
           <h2>Pending invitations</h2>
           {data.invites.length === 0 && <p>No pending invitations.</p>}
           <ul className="administration-list">{data.invites.map(item => <li key={item.id}>
             <div><strong>{item.email}</strong><p>{roleName(item.role)} · {Date.parse(item.expires) <= loadedAt ? 'Expired' : 'Expires'} {date(item.expires)}</p></div>
-            <div className="connected-actions">
-              <button disabled={busy} onClick={() => void mutate(() => inviteRequest(client, { action: 'resend', venue, invite: item.id }), 'Invitation resent.')}>Resend</button>
-              <button disabled={busy} onClick={() => void mutate(async () => checked(await client.rpc('teambrief_invite_action',
-                { p_venue: venue, p_action: 'cancel', p_invite: item.id })), 'Invitation cancelled.')}>Cancel invitation</button>
+            <div className="account-actions">
+              <AccountButton disabled={busy} onClick={() => void mutate(() => inviteRequest(client, { action: 'resend', venue, invite: item.id }), 'Invitation resent.')}>Resend</AccountButton>
+              <AccountButton variant="danger" disabled={busy} onClick={() => void mutate(async () => checked(await client.rpc('teambrief_invite_action',
+                { p_venue: venue, p_action: 'cancel', p_invite: item.id })), 'Invitation cancelled.')}>Cancel invitation</AccountButton>
             </div>
           </li>)}</ul>
         </section>
-        {owner && <section className="panel detail">
+        {owner && <IncidentDeletion key={venue} client={client} venue={venue} />}
+        {owner && <section className="panel account-card account-form">
           <h2>Administration history</h2>
           {data.audit.length === 0 && <p>No administration events yet.</p>}
           <ol className="administration-list">{data.audit.map(event => <li key={event.id}><div>

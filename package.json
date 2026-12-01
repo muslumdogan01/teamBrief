@@ -15,7 +15,8 @@
     "test:local:report-changes": "node --experimental-strip-types scripts/test-local-report-changes.mjs",
     "cleanup:local:photos": "node --experimental-strip-types scripts/cleanup-local-photos.mjs",
     "owner:bootstrap:local": "node --experimental-strip-types scripts/bootstrap-local-owner.mjs",
-    "test:local:accounts": "node --experimental-strip-types scripts/test-local-accounts.mjs"
+    "test:local:accounts": "node --experimental-strip-types scripts/test-local-accounts.mjs",
+    "test:local:incident-deletion": "node --experimental-strip-types scripts/test-local-incident-deletion.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

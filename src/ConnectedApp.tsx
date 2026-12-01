@@ -1,3 +1,4 @@
+import AccountButton from './AccountButton.tsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
@@ -94,7 +95,27 @@ export function Login({ client, environment, error: external = '', retryLogout, 
     catch (e) { setError(message(e)) }
     finally { setBusy(false) }
   }
-  return <main className="auth-page"><form className="panel report-form" onSubmit={submit}><h1>Sign in to TeamBrief</h1><p>{environment}</p><p>{invitation ? 'Sign in with the email address that received the invitation.' : 'Sign in with your TeamBrief account.'}</p><div className="field"><label htmlFor="email">Email</label><input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></div><div className="field"><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></div>{(error || external) && <p role="alert" className="error-banner">{error || external}</p>}<button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>{forgotPassword && <button type="button" onClick={forgotPassword}>Forgot password?</button>}{external && retryLogout && <button type="button" onClick={retryLogout}>Retry sign out</button>}</form></main>
+  return <main className="auth-page"><form className="panel account-card account-form" onSubmit={submit}>
+    <h1>Sign in to TeamBrief</h1>
+    <div className="account-intro">
+      <p>{environment}</p>
+      <p>{invitation ? 'Sign in with the email address that received the invitation.' : 'Sign in with your TeamBrief account.'}</p>
+    </div>
+    <div className="account-field">
+      <label htmlFor="email">Email</label>
+      <input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
+    </div>
+    <div className="account-field">
+      <label htmlFor="password">Password</label>
+      <input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
+    </div>
+    {(error || external) && <p role="alert" className="error-banner">{error || external}</p>}
+    <div className="account-actions">
+      <AccountButton type="submit" variant="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</AccountButton>
+      {forgotPassword && <AccountButton onClick={forgotPassword}>Forgot password?</AccountButton>}
+      {external && retryLogout && <AccountButton onClick={retryLogout}>Retry sign out</AccountButton>}
+    </div>
+  </form></main>
 }
 function SignedInWorkspace({ client, user, logout, environment }: { client: SupabaseClient; environment: string; user: User; logout: () => Promise<void> }) {
   const [members, setMembers] = useState<Membership[] | null>(null)
