@@ -14,6 +14,7 @@ type Audit = { id: number; action: string; actor_email: string; occurred_at: str
 type AdministrationData = { venues: Pub[]; members: Member[]; invites: Invitation[]; audit: Audit[] }
 const roleName = (role: Role) => role === 'manager' ? 'Manager' : 'Staff'
 const date = (value: string) => new Date(value).toLocaleString('en-IE')
+const existingMembershipError = 'Access already exists. Ask the Owner to manage this membership.'
 const auditActions: Record<string, string> = { pub_created: 'Created pub', membership_changed: 'Changed membership',
   invite_sent: 'Requested invitation delivery', invite_resent: 'Requested invitation resend',
   invite_cancelled: 'Cancelled invitation', invite_accepted: 'Accepted invitation' }
@@ -33,6 +34,7 @@ export default function Administration({ client, owner, venue: initialVenue, onB
   const [version, refresh] = useState(0)
   const [loadedAt, setLoadedAt] = useState(() => Date.now())
   const pending = useRef(false)
+  const pubName = data?.venues.find(pub => pub.id === venue)?.name
 
   useEffect(() => {
     let alive = true
@@ -56,7 +58,12 @@ export default function Administration({ client, owner, venue: initialVenue, onB
     pending.current = true
     setBusy(true); setError(''); setNotice('')
     try { await action(); setNotice(success) }
-    catch (failure) { setError(accountError(failure)) }
+    catch (failure) {
+      const message = accountError(failure)
+      setError(owner && pubName && message === existingMembershipError
+        ? `This email already has a membership at ${pubName}. In Pub members, use Enable access if it is disabled or change the role if needed. To invite this account to a different pub, select that pub under Manage pub.`
+        : message)
+    }
     finally { pending.current = false; setBusy(false); refresh(value => value + 1) }
   }
   function createPub(event: FormEvent<HTMLFormElement>) {
@@ -100,9 +107,9 @@ export default function Administration({ client, owner, venue: initialVenue, onB
       </label>}
       {loading && <p role="status">Loading pub access…</p>}
       {data && !loading && venue && <>
-        {!owner && <h2>{data.venues.find(pub => pub.id === venue)?.name}</h2>}
+        {!owner && <h2>{pubName}</h2>}
         <form className="panel account-card account-form" onSubmit={invite}>
-          <h2>Invite a pub member</h2>
+          <h2>{owner && pubName ? `Invite a member to ${pubName}` : 'Invite a pub member'}</h2>
           <label className="account-field">Email<input type="email" autoComplete="off" required maxLength={254}
             value={email} onChange={event => setEmail(event.target.value)} /></label>
           {owner && <label className="account-field">Membership role<select value={role}
